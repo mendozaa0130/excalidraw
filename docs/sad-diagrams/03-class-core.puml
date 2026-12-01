@@ -1,0 +1,104 @@
+@startuml 03-class-core
+' SAD §3.2: design class diagram, editor core as it stands at f3aeba4c5.
+' Shows the classes every interaction diagram in §3.3 passes through.
+' Store takes two getters (A8 Part 4), not the App instance.
+' <<module>> = a TypeScript module of functions shown as a class.
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+
+package "packages/common" {
+  class "Emitter<T>" as Emitter {
+    +on(cb): UnsubscribeCallback
+    +off(cb): void
+    +trigger(...payload: T): void
+  }
+}
+
+package "packages/element (domain)" {
+  class Scene {
+    +getElementsIncludingDeleted(): readonly OrderedExcalidrawElement[]
+    +getElementsMapIncludingDeleted(): SceneElementsMap
+    +replaceAllElements(elements): void
+    +onUpdate(cb): UnsubscribeCallback
+    +triggerUpdate(): void
+  }
+  class Store {
+    -getElementsMapIncludingDeleted: () => SceneElementsMap
+    -getAppState: () => AppState
+    +onDurableIncrementEmitter: Emitter<[DurableIncrement]>
+    +scheduleCapture(): void
+    +scheduleAction(action: CaptureUpdateActionType): void
+    +scheduleMicroAction(params): void
+    +commit(elementsMap, appState): void
+  }
+  class StoreDelta {
+    +{static} calculate(prev: StoreSnapshot, next: StoreSnapshot): StoreDelta
+    +isEmpty(): boolean
+  }
+  class DurableIncrement {
+    +change: StoreChange
+    +delta: StoreDelta
+  }
+}
+
+package "packages/excalidraw (editor)" {
+  class App <<React.Component>> {
+    +scene: Scene
+    +store: Store
+    +history: History
+    +actionManager: ActionManager
+    -eraserTrail: EraserTrail
+    -elementsPendingErasure: Set<ElementId>
+    -onPointerUpFromPointerDownHandler(state): void
+    -handleEraser(event, scenePointer): void
+    -eraseElements(): void
+    -partiallyEraseElements(eraserPath: readonly GlobalPoint[]): void
+    +syncActionResult(result: ActionResult): void
+  }
+  class History {
+    +undoStack: HistoryDelta[]
+    +redoStack: HistoryDelta[]
+    +onHistoryChangedEmitter: Emitter<[HistoryChangedEvent]>
+    +record(delta: StoreDelta): void
+    +undo(elements, appState): [elements, appState] | void
+    +redo(elements, appState): [elements, appState] | void
+  }
+  class HistoryDelta {
+    +{static} inverse(delta: StoreDelta): HistoryDelta
+    +applyTo(elements, appState, snapshot): [elements, appState, boolean]
+  }
+  class ActionManager {
+    -actions: Record<ActionName, Action>
+    +registerAction(action: Action): void
+    +handleKeyDown(event): boolean
+    +executeAction(action: Action, source): void
+  }
+  interface Action {
+    +name: ActionName
+    +perform(elements, appState, value, app): ActionResult | false
+    +keyTest?(event, appState, elements, app): boolean
+    +checked?(appState): boolean
+  }
+}
+
+StoreDelta <|-- HistoryDelta
+App *-- "1" Scene
+App *-- "1" Store
+App *-- "1" History
+App *-- "1" ActionManager
+Store --> Emitter : onDurableIncrementEmitter
+Store ..> DurableIncrement : <<creates>>
+DurableIncrement --> StoreDelta
+History ..> HistoryDelta : <<creates>>
+History --> Emitter : onHistoryChangedEmitter
+ActionManager o--> "*" Action
+App ..> Store : new Store(() => scene..., () => state)
+note right of Store
+  Observer: App subscribes History.record
+  to onDurableIncrementEmitter
+  (App.tsx:3870). Store never imports History.
+end note
+
+@enduml

@@ -1,0 +1,108 @@
+@startuml 04-class-partial-eraser
+' SAD §3.2: design class diagram for the partial eraser, as built
+' (commit f3aeba4c5). Orange = new, yellow = existing and changed, white = reused unchanged.
+' <<module>> = a TypeScript module of functions shown as a class.
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+skinparam class {
+  BackgroundColor<<new>> #FFCC80
+  BorderColor<<new>> #E65100
+  BackgroundColor<<changed>> #FFF59D
+  BorderColor<<changed>> #F9A825
+}
+
+package "packages/excalidraw (editor)" {
+  class App <<changed>> {
+    -eraserTrail: EraserTrail
+    -onPointerUpFromPointerDownHandler(state): void
+    -partiallyEraseElements(eraserPath: readonly GlobalPoint[]): void
+    +syncActionResult(result: ActionResult): void
+  }
+  class AnimatedTrail {
+    +startPath(x, y): void
+    +addPointToPath(x, y): void
+    +endPath(): void
+  }
+  class EraserTrail <<changed>> {
+    -elementsToErase: Set<ElementId>
+    -groupsToErase: Set<ElementId>
+    -path: GlobalPoint[]
+    +startPath(x, y): void
+    +addPointToPath(x, y, restore): ElementId[]
+    +getPath(): readonly GlobalPoint[]
+    +endPath(): void
+  }
+  class "eraser/partialErase.ts" as partialErase <<module>> <<new>> {
+    -MIN_FRAGMENT_LENGTH = 1
+    -getPartialEraseTolerance(el, zoom): number
+    +applyPartialErase(elements, candidateIds, eraserPath, zoom): OrderedExcalidrawElement[] | null
+  }
+  class "actions/actionToggleEraserMode.ts" as toggleMod <<module>> <<new>> {
+    +toggleEraserMode(appState): ActionResult
+    +actionToggleEraserMode: Action
+  }
+  class "EraserToolButton (Tools.tsx)" as EraserButton <<changed>> {
+    +onSelect(app, {pointerType}): void
+    +getLabelKey(app): TranslationKeys
+  }
+  class "CommandPalette" as Palette <<changed>>
+  class AppState <<changed>> {
+    +eraserMode: "element" | "partial"
+    ..
+    storage: browser ✓ export ✗ server ✗
+  }
+  class "data/restore.ts" as restore <<changed>> {
+    +restoreAppState(appState, localAppState): AppState
+  }
+  interface Action
+}
+
+package "packages/element (domain)" {
+  class "freedrawSplit.ts" as split <<module>> <<new>> {
+    -BOUNDARY_ITERATIONS = 12
+    +splitFreedrawByPath(element, eraserPath, tolerance, minFragmentLength): FreedrawFragment[] | null
+  }
+  class FreedrawFragment <<new>> <<type>> {
+    +x, y, width, height: number
+    +points: LocalPoint[]
+    +pressures: number[]
+  }
+  class "shape.ts" as shape <<module>> <<changed>> {
+    +getFreedrawStrokeRadius(el): number
+  }
+  class "newElement.ts" as factory <<module>> {
+    +newFreeDrawElement(opts): ExcalidrawFreeDrawElement
+  }
+  class "fractionalIndex.ts" as findex <<module>> {
+    +syncMovedIndices(elements, moved): OrderedExcalidrawElement[]
+  }
+  class "bounds.ts" as bounds <<module>> {
+    +getBoundsFromPoints(points): Bounds
+  }
+}
+
+package "packages/math" {
+  class "point.ts / segment.ts" as math <<module>>
+}
+
+AnimatedTrail <|-- EraserTrail
+App *-- EraserTrail
+App ..> partialErase : applyPartialErase()
+App ..> AppState : reads eraserMode
+EraserTrail ..> AppState : reads eraserMode\n(skip marking in partial)
+partialErase ..> split
+partialErase ..> shape : tolerance
+partialErase ..> factory : <<creates>> fragments
+partialErase ..> findex
+split ..> FreedrawFragment : returns
+split ..> bounds
+split ..> math
+EraserButton ..> toggleMod : toggleEraserMode()
+Palette ..> toggleMod : via ActionManager
+toggleMod ..|> Action
+toggleMod ..> AppState : flips eraserMode
+restore ..> AppState : validates eraserMode
+
+@enduml

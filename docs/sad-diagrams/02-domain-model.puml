@@ -1,0 +1,75 @@
+@startuml 02-domain-model
+' SAD §3.1: domain model (conceptual classes, no methods, no types).
+' Regenerated from docs/domain-model.mmd (A2b) with two changes:
+'   1. "Collaborator" renamed "Drawer" so the domain model uses the same name
+'      as the use case actor (see §1.4 of the report).
+'   2. Stroke added: a freehand Element that can be split into Strokes (UC4).
+' Orange = added for the final project.
+!pragma layout smetana
+hide circle
+hide methods
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor<<new>> #FFCC80
+  BorderColor<<new>> #E65100
+}
+
+class Drawing {
+  title
+  createdOn
+  lastModifiedOn
+}
+class Element {
+  category
+  position
+  size
+  rotation
+  opacity
+  isDeleted
+}
+class Stroke <<new>> {
+  points
+  pressures
+  strokeWidth
+}
+class Group {
+  label
+}
+class Frame {
+  name
+}
+class Drawer {
+  displayName
+  cursorColor
+}
+class CollaborationSession {
+  roomCode
+  encryptionKey
+  startedOn
+}
+class Library {
+  title
+  source
+}
+class Export {
+  format
+  scale
+  padding
+  includesBackground
+  createdOn
+}
+
+Element <|-- Stroke
+Drawing "1 owner" --> "0..* elements" Element : contains >
+Drawing "1 hostedDrawing" --> "0..1 session" CollaborationSession : hosted in >
+CollaborationSession "1 session" --> "2..* participants" Drawer : includes >
+Drawer "1 author" --> "0..* authoredElements" Element : creates >
+Drawer "1 eraser" --> "0..* erasedStrokes" Stroke : partially erases >
+Stroke "1 original" --> "0..* fragments" Stroke : split into >
+Element "0..* members" --> "0..1 group" Group : belongs to >
+Element "0..* placedElements" --> "0..1 frame" Frame : organized within >
+Library "0..* libraries" --> "0..* drawings" Drawing : supplies templates to >
+Drawing "1 source" --> "0..* exports" Export : produces >
+Drawer "1 requestedBy" --> "0..* requestedExports" Export : requests >
+
+@enduml

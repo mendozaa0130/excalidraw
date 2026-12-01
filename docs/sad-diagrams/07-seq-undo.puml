@@ -1,0 +1,50 @@
+@startuml 07-seq-undo
+' SAD §3.3, Diagram C: undo (Ctrl+Z), regenerated from docs/seq-undo.mmd (A3).
+' Unchanged by the feature; shown because acceptance criterion 7 ("one undo step")
+' depends on it. After a partial erase, the popped entry holds the deletion of the
+' original stroke and the creation of its fragments, so one pop reverses both.
+' App: components/App.tsx; ActionManager: actions/manager.tsx:92
+' undo : Action built by createUndoAction (actions/actionHistory.tsx)
+' History, HistoryDelta: history.ts:97; Store: element/src/store.ts; Scene: element/src/Scene.ts
+skinparam sequenceMessageAlign left
+
+actor Drawer
+participant "app : App" as App
+participant "actionManager :\nActionManager" as AM
+participant "undo : Action" as Undo
+participant "history : History" as Hist
+participant "entry : HistoryDelta" as HD
+participant "store : Store" as Store
+participant "scene : Scene" as Scene
+
+Drawer -> App : keydown Ctrl+Z
+App -> AM : handleKeyDown(event)
+loop each registered Action, by keyPriority
+  AM -> Undo : keyTest(event, appState, elements, app)
+end
+alt exactly one Action matched
+  AM -> Undo : perform(elements, appState, null, app)
+  alt no gesture in progress
+    Undo -> Hist : undo(elementsMap, appState)
+    loop until an entry makes a visible change, or the stack is empty
+      Hist -> HD : applyTo(elements, appState, snapshot)
+      HD --> Hist : [elements, appState, containsVisibleChange]
+      opt applied delta is not empty
+        Hist -> Store : scheduleMicroAction({IMMEDIATELY, change, delta})
+      end
+      Hist -> Hist : redoStack.push(HistoryDelta.inverse(entry))
+    end
+    Hist --> Undo : [elements, appState]
+    Undo --> AM : { elements, appState, captureUpdate: NEVER }
+  else gesture in progress
+    Undo --> AM : { captureUpdate: EVENTUALLY }
+  end
+  AM -> App : syncActionResult(result)
+  App -> Scene : replaceAllElements(elements)
+  App -> App : setState(appState)
+else none or several matched
+  AM --> App : false
+end
+App --> Drawer : previous state shown\n(after a partial erase: the whole original stroke)
+
+@enduml

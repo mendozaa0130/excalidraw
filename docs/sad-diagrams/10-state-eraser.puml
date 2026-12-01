@@ -1,0 +1,50 @@
+@startuml 10-state-eraser
+' SAD §9: state machine of the eraser tool, as built (f3aeba4c5).
+' The orange states/transitions are what the partial eraser added. eraserMode is
+' remembered while the tool is inactive (AppState, persisted to localStorage),
+' so re-selecting the eraser returns to the last mode (history state H).
+' Sources: Tools.tsx EraserToolButton.onSelect; actionToggleEraserMode.ts;
+'          App.tsx pointerdown/handleEraser/pointer-up; data/restore.ts.
+skinparam state {
+  BackgroundColor<<new>> #FFCC80
+  BorderColor<<new>> #E65100
+}
+hide empty description
+
+[*] --> Inactive
+Inactive : another tool is active
+Inactive --> Eraser : press E / 0, or click eraser button
+Eraser --> Inactive : choose another tool
+
+state Eraser {
+  [H] --> ElementMode
+  state ElementMode : eraserMode = "element" (default)
+  state PartialMode #FFCC80 : eraserMode = "partial"
+
+  ElementMode -[#E65100]-> PartialMode : click active eraser button\n(pointer) / palette "Toggle partial eraser"
+  PartialMode -[#E65100]-> ElementMode : click active eraser button\n(pointer) / palette
+
+  state ElementMode {
+    [*] --> E_Idle
+    E_Idle --> E_Dragging : pointerdown / startPath
+    E_Dragging --> E_Dragging : pointermove / mark hits + groups
+    E_Dragging --> E_Dragging : pointermove [Alt] / un-mark hits
+    E_Dragging --> E_Idle : pointerup / delete marked elements,\none history entry
+  }
+
+  state PartialMode {
+    [*] --> P_Idle
+    P_Idle --> P_Dragging : pointerdown / startPath
+    P_Dragging --> P_Dragging : pointermove / record path only
+    P_Dragging --> P_Idle : pointerup / split touched freedraw,\none history entry (if anything changed)
+  }
+}
+
+note right of Eraser
+  On load, restoreAppState() maps any
+  stored eraserMode other than "element"
+  or "partial" to "element".
+  A host can set the mode with
+  initialData or updateScene().
+end note
+@enduml

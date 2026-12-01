@@ -1,0 +1,83 @@
+@startuml 08-logical-architecture
+' SAD §4: logical architecture, final state (f3aeba4c5), with the partial eraser placed.
+' Regenerated from docs/logical-architecture.mmd + logical-architecture-violations.mmd (A3),
+' updated for A8 (Store no longer depends on App at runtime) and the final project.
+' Solid arrow = allowed downward import (label = number of import statements in non-test code, A3 count).
+' Red dashed = dependency that points up a layer or closes a cycle (A3 numbering ①-⑤).
+' Orange = new module; yellow = existing module changed by the feature.
+' Code organisation only; says nothing about servers or deployment.
+!pragma layout smetana
+skinparam packageStyle rectangle
+skinparam ArrowFontSize 10
+skinparam rectangle {
+  BackgroundColor<<new>> #FFCC80
+  BorderColor<<new>> #E65100
+  BackgroundColor<<changed>> #FFF59D
+  BorderColor<<changed>> #F9A825
+}
+
+package "Layer 1 · Application / integration" as L1 {
+  package "excalidraw-app/" as APP {
+    rectangle "App.tsx" as a1
+    rectangle "collab/\n(unchanged: broadcasts\ndelete + new elements)" as a2
+    rectangle "data/ · share/ · components/" as a3
+  }
+  rectangle "@excalidraw/utils\nsrc/export.ts" as UEXP
+}
+
+package "Layer 2 · Editor / UI — packages/excalidraw" as L2 {
+  rectangle "components/App.tsx\n(pointer-up eraser branch,\npartiallyEraseElements)" as e1 <<changed>>
+  rectangle "components/Tools.tsx ·\nHintViewer · CommandPalette" as e11 <<changed>>
+  rectangle "actions/\nactionToggleEraserMode.ts" as e2 <<new>>
+  rectangle "actions/manager.tsx" as e2b
+  rectangle "eraser/index.ts\nEraserTrail" as e9 <<changed>>
+  rectangle "eraser/partialErase.ts\napplyPartialErase()" as e10 <<new>>
+  rectangle "types.ts · appState.ts\nAppState.eraserMode" as e12 <<changed>>
+  rectangle "data/restore.ts\n(validates eraserMode)" as e5 <<changed>>
+  rectangle "renderer/ · scene/ ·\nhistory.ts · i18n.ts + locales/" as e3
+}
+
+package "Layer 3 · Domain — packages/element" as L3 {
+  rectangle "freedrawSplit.ts\nsplitFreedrawByPath()" as d7 <<new>>
+  rectangle "shape.ts\ngetFreedrawStrokeRadius()" as d6 <<changed>>
+  rectangle "newElement.ts · mutateElement.ts\n(Factory, reused)" as d4
+  rectangle "fractionalIndex.ts\nsyncMovedIndices (reused)" as d8
+  rectangle "Scene.ts · store.ts ·\nbinding · collision · bounds ·\nelementGeometry.ts (A8 Strategy)" as d2
+  rectangle "@excalidraw/utils\nsrc/shape.ts" as USH
+}
+
+package "Layer 4 · Foundation" as L4 {
+  rectangle "packages/common\nconstants · utils · emitter" as CM
+  rectangle "packages/math\npoint · segment · vector" as MA
+  rectangle "packages/fractional-indexing ·\nlaser-pointer" as FI
+}
+
+' package-level downward dependencies (A3 counts)
+APP -down-> L2 : 109
+APP -down-> L3 : 32
+L2 -down-> L3 : 456
+L3 -down-> L4 : 120
+UEXP -down-> L2 : appState, data/json,\nrestore, scene/export
+
+' feature dependencies (all downward or same-layer)
+e1 --> e10 : applyPartialErase
+e1 --> e9 : getPath / endPath
+e11 --> e2 : toggleEraserMode
+e2b --> e2 : registered Action
+e2 --> e12
+e5 --> e12
+e10 --> d7
+e10 --> d6
+e10 --> d4
+e10 --> d8
+d7 --> MA
+d7 --> d2 : getBoundsFromPoints
+
+' layering violations that remain (A3 ①-⑤, ② reduced by A8)
+L2 .[#D32F2F].> UEXP : ① exportToCanvas/Svg (runtime, upward)
+L3 .[#D32F2F].> L2 : ② import type AppState (type-only;\nruntime Store→App removed in A8)
+CM .[#D32F2F].> L2 : ③ import type AppState, AppProps
+USH .[#D32F2F].> d2 : ④ getElementAbsoluteCoords (cycle)
+MA .[#D32F2F].> CM : ⑤ toBrandedType (cycle)
+
+@enduml

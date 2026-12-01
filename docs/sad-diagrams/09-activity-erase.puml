@@ -1,0 +1,77 @@
+@startuml 09-activity-erase
+' SAD §9: activity diagram for one eraser gesture, both modes, as built (f3aeba4c5).
+' Swimlanes are the layers that own each step. The orange partition is the behaviour the
+' partial eraser added; everything else is the pre-existing whole-element eraser.
+' Sources: App.tsx :7931 (pointerdown), :7381 (handleEraser), :10136-10167 (pointer-up),
+'          :10321 (partiallyEraseElements), :10344 (eraseElements); eraser/index.ts;
+'          eraser/partialErase.ts; element/src/freedrawSplit.ts.
+skinparam ActivityBackgroundColor<<new>> #FFCC80
+
+|Drawer|
+start
+:Press pointer on canvas\n(eraser tool active);
+|Editor (App, EraserTrail)|
+:startPath(x, y);
+repeat
+  |Drawer|
+  :Move pointer;
+  |Editor (App, EraserTrail)|
+  :addPointToPath(x, y, altKey)\nappend point to path;
+  if (eraserMode?) then (partial)
+    :mark nothing;
+  else (element)
+    :hit-test last segment against\nvisible elements (eraserTest);
+    if (Alt held?) then (yes)
+      :un-mark hit elements\n(restore);
+    else (no)
+      :mark hit elements and\ntheir whole groups;
+    endif
+    :fade marked elements;
+  endif
+repeat while (pointer still down?) is (yes)
+->no;
+|Drawer|
+:Release pointer;
+|Editor (App, EraserTrail)|
+:eraserPath = getPath()\nendPath();
+if (eraserMode?) then (partial)
+  :collect ids of visible\nfreedraw strokes;
+  |Domain (packages/element)|
+  partition "Partial erase (new)" #FFE0B2 {
+    while (next candidate stroke?) is (yes)
+      if (locked or deleted?) then (yes)
+        :skip;
+      elseif (bounds overlap eraser path\n+ tolerance?) then (no)
+        :untouched (null);
+      else (yes)
+        :find points within tolerance,\nbisect cut boundaries,\ninterpolate pressures;
+        :drop runs < 2 points\nor < 1/zoom long;
+        if (any run touched?) then (no)
+          :untouched (null);
+        else (yes)
+          :mark original isDeleted;
+          :newFreeDrawElement() per\nsurviving run (copy style);
+        endif
+      endif
+    endwhile (no)
+    :syncMovedIndices\n(fragments keep z-position);
+  }
+  |Editor (App, EraserTrail)|
+  if (anything changed?) then (yes)
+    :store.scheduleCapture();
+    :scene.replaceAllElements();
+  else (no)
+  endif
+else (element)
+  if (pointer moved?) then (no: a click)
+    :mark elements under\nthe pointer;
+  else (yes)
+  endif
+  :eraseElements():\nunbind arrows, mark marked\nelements isDeleted;
+endif
+|Store / History|
+:commit → StoreDelta →\nHistory.record (one undo entry);
+|Drawer|
+:See the result;
+stop
+@enduml

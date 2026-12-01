@@ -1,0 +1,86 @@
+@startuml 05-seq-partial-erase
+' SAD §3.3, Diagram A: one partial-erase gesture, as built (f3aeba4c5).
+' App:            packages/excalidraw/components/App.tsx (pointerdown :7931, handleEraser :7381,
+'                 pointer-up eraser branch :10136, partiallyEraseElements :10321)
+' EraserTrail:    packages/excalidraw/eraser/index.ts
+' applyPartialErase: packages/excalidraw/eraser/partialErase.ts
+' splitFreedrawByPath: packages/element/src/freedrawSplit.ts
+' newFreeDrawElement: packages/element/src/newElement.ts:602
+' syncMovedIndices: packages/element/src/fractionalIndex.ts:175
+' Store / Emitter / History: see 03-class-core.puml
+skinparam sequenceMessageAlign left
+autonumber
+
+actor Drawer
+participant "app : App" as App
+participant "eraserTrail :\nEraserTrail" as Trail
+participant "partialErase.ts\n<<module>>" as PE
+participant "freedrawSplit.ts\n<<module>>" as Split
+participant "newElement.ts\n<<module>>" as Factory
+participant "scene : Scene" as Scene
+participant "store : Store" as Store
+participant "history : History" as Hist
+
+Drawer -> App : pointerdown (eraser active,\neraserMode = "partial")
+App -> Trail : startPath(x, y)
+note right of Trail : path = [p0]
+
+loop each pointermove
+  Drawer -> App : pointermove
+  App -> Trail : addPointToPath(x, y, altKey)
+  Trail -> Trail : path.push(p)
+  Trail --> App : [] (partial mode: nothing marked)
+  App -> App : elementsPendingErasure = ∅\ntriggerRender()  (fading trail only)
+end
+
+Drawer -> App : pointerup
+App -> Trail : getPath()
+Trail --> App : eraserPath
+App -> Trail : endPath()  (clears path)
+App -> App : partiallyEraseElements(eraserPath)
+activate App
+App -> PE : applyPartialErase(scene elements incl. deleted,\nids of visible freedraw, eraserPath, zoom)
+activate PE
+loop each element
+  alt not a candidate, not freedraw, deleted or locked
+    PE -> PE : keep element unchanged
+  else unlocked visible freedraw stroke
+    PE -> PE : tolerance = max(2.25, 5/zoom)\n+ getFreedrawStrokeRadius(el)
+    PE -> Split : splitFreedrawByPath(el, eraserPath,\ntolerance, 1/zoom)
+    activate Split
+    Split -> Split : bounds pre-check\n(getBoundsFromPoints)
+    Split -> Split : rotate path into stroke frame,\nwalk points, bisect cut boundaries,\ndrop tiny runs, rebase to [0,0]
+    Split --> PE : null (missed) | [] (fully erased) | fragments
+    deactivate Split
+    opt fragments ≠ null
+      PE -> PE : newElementWith(el, {isDeleted: true})
+      loop each fragment
+        PE -> Factory : newFreeDrawElement({...fragment, ...el's style,\ngroupIds, frameId, link, customData})
+        Factory --> PE : new element (fresh id, seed,\nversion, versionNonce)
+      end
+    end
+  end
+end
+alt nothing changed
+  PE --> App : null
+else
+  PE -> PE : syncMovedIndices(next, fragments)\n(fragments take the original's z-position)
+  PE --> App : nextElements
+end
+deactivate PE
+
+opt nextElements ≠ null
+  App -> Store : scheduleCapture()
+  App -> Scene : replaceAllElements(nextElements)
+  Scene -> App : triggerRender() (onUpdate)
+end
+deactivate App
+
+== React re-render, then componentDidUpdate ==
+App -> Store : commit(elementsMap, state)
+Store -> Store : StoreDelta.calculate(prev, next)\n(1 deletion + N additions)
+Store -> Hist : (via onDurableIncrementEmitter)\nrecord(delta)
+Hist -> Hist : undoStack.push(HistoryDelta.inverse(delta))
+App --> Drawer : stroke shown in pieces;\none Ctrl+Z restores the original id
+
+@enduml

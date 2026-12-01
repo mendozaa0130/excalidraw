@@ -1,0 +1,49 @@
+@startuml 06-seq-toggle-mode
+' SAD §3.3, Diagram B: the two ways to switch eraser mode, as built.
+' Both end in toggleEraserMode(appState) (actions/actionToggleEraserMode.ts),
+' the single place that decides what "toggle" means (BUILD.md, revision 3).
+' EraserToolButton: packages/excalidraw/components/Tools.tsx
+' CommandPalette:   packages/excalidraw/components/CommandPalette/CommandPalette.tsx:373
+' ActionManager:    packages/excalidraw/actions/manager.tsx:151 (executeAction)
+skinparam sequenceMessageAlign left
+
+actor Drawer
+participant "EraserToolButton" as Btn
+participant "CommandPalette" as Pal
+participant "actionManager :\nActionManager" as AM
+participant "actionToggleEraserMode\n: Action" as Act
+participant "actionToggleEraserMode.ts\n<<module>>" as Toggle
+participant "app : App" as App
+
+group Entry 1: click the eraser button while the eraser is active
+  Drawer -> Btn : click (pointer)
+  Btn -> Btn : onSelect(app, {pointerType})
+  alt activeTool = eraser and pointerType ≠ null
+    Btn -> Toggle : toggleEraserMode(app.state)
+    Toggle --> Btn : { appState: {eraserMode flipped},\ncaptureUpdate: EVENTUALLY }
+    Btn -> App : syncActionResult(result)
+  else eraser not active
+    Btn -> App : setActiveTool({type: "eraser"})
+  else keyboard / assistive tech activation (pointerType = null)
+    Btn -> Btn : nothing (tool already active)
+  end
+end
+
+group Entry 2: command palette ("Toggle partial eraser")
+  Drawer -> Pal : Ctrl+/ , choose command
+  Pal -> AM : executeAction(eraserMode, "commandPalette")
+  AM -> Act : perform(elements, appState)
+  Act -> Toggle : toggleEraserMode(appState)
+  Toggle --> Act : ActionResult
+  Act --> AM : ActionResult
+  AM -> App : syncActionResult(result)
+end
+
+App -> App : setState({eraserMode})\nlabel → "Eraser (partial: cuts pen strokes)"\nhint bar → partial-mode hint
+note over App
+  eraserMode is saved to localStorage only
+  (APP_STATE_STORAGE_CONF: browser ✓ export ✗ server ✗),
+  never to files or to collaborators.
+end note
+
+@enduml

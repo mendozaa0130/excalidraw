@@ -1,0 +1,43 @@
+@startuml 01-use-case
+' SAD §2: use case diagram, final state.
+' Extends docs/use-case-diagram.puml (A1) with the partial eraser (UC4).
+' Orange = added for the final project.
+!pragma layout smetana
+left to right direction
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+skinparam ArrowFontSize 11
+skinparam usecase {
+  BackgroundColor<<new>> #FFCC80
+  BorderColor<<new>> #E65100
+}
+
+actor "Drawer\n(end user)" as Drawer
+actor "Host Application\n(embeds @excalidraw/excalidraw)" as Host
+actor "Collaboration Backend\n(WebSocket relay + Firestore)" as Backend
+actor "Maintainer\n(reviews Sentry crash reports)" as Maintainer
+
+rectangle "Excalidraw" {
+  usecase "UC1 Draw a Diagram" as UC1
+  usecase "UC2 Collaborate in Real Time" as UC2
+  usecase "UC3 Export a Drawing" as UC3
+  usecase "UC4 Erase Part of a Stroke" as UC4 <<new>>
+  usecase "Switch Eraser Mode" as UC4a <<new>>
+}
+
+Drawer -- UC1
+Drawer -- UC2
+Drawer -- UC3
+Drawer -- UC4
+UC2 -- Backend
+Host -- UC4a
+
+UC4 .> UC1 : <<extend>>\n(while editing)
+UC4 .> UC4a : <<include>>
+UC4 ..> UC2 : changes are broadcast\n(one delete + N new elements)
+
+UC1 ..> Maintainer : notifies\n<<crash telemetry>>
+UC2 ..> Maintainer : notifies\n<<crash telemetry>>
+UC3 ..> Maintainer : notifies\n<<crash telemetry>>
+
+@enduml
